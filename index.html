@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./provider-icon-192.png">
 <link rel="apple-touch-icon" href="./provider-icon-192.png">
 
-<title>BestRate - Shop Owner Dashboard</title>
+<title>BestRate Provider App</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 * { box-sizing: border-box; }
@@ -782,7 +782,7 @@ initialize();
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).catch(error => {
+    navigator.serviceWorker.register("/bestrate/provider-app/service-worker.js", { scope: "/bestrate/provider-app/" }).catch(error => {
       console.error("BestRate service worker registration failed:", error);
     });
   });
