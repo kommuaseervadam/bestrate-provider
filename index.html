@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#176b45">
+<meta name="description" content="BestRate Provider App - manage your shop, products and customer reservations.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./provider-icon-192.png">
+<link rel="apple-touch-icon" href="./provider-icon-192.png">
+
+<title>BestRate - Shop Owner Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { box-sizing: border-box; }
+body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; color: #222; }
+.container { max-width: 850px; margin: auto; }
+.card { background: white; padding: 20px; margin: 15px 0; border-radius: 10px; box-shadow: 0 2px 8px #0001; }
+h1, h2 { color: #176b45; }
+input, select, textarea { width: 100%; padding: 12px; margin: 8px 0; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; font-family: Arial, sans-serif; }
+textarea { min-height: 75px; resize: vertical; }
+button { padding: 11px 16px; border: 0; border-radius: 6px; background: #176b45; color: white; cursor: pointer; margin: 5px; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.secondary { background: #555; }
+.collected { background: #1769aa; }
+.message { margin: 12px 0; font-weight: bold; }
+.muted { color: #666; font-size: 14px; }
+.success-message { color: #176b45; }
+.error-message { color: #b3261e; }
+.form-label { display: block; margin-top: 12px; font-weight: bold; font-size: 14px; }
+.product-item { border: 1px solid #ddd; padding: 14px; border-radius: 8px; margin: 12px 0; }
+.status { display: inline-block; padding: 5px 10px; border-radius: 15px; font-size: 12px; font-weight: bold; background: #fff2d6; color: #895900; }
+.status-approved { background: #dff4e7; color: #176b45; }
+.product-photo { width: 100%; max-width: 130px; height: 110px; object-fit: contain; display: block; margin: 10px 0; }
+.section-button { width: 100%; text-align: left; background: #e9f2ec; color: #176b45; font-weight: bold; margin: 8px 0; }
+.small-note { background: #f4f6f9; padding: 12px; border-radius: 7px; font-size: 13px; color: #555; line-height: 1.5; }
+#selected-catalogue-product { border: 1px solid #176b45; border-radius: 8px; padding: 14px; margin-top: 14px; background: #f8fcf9; }
+.hidden { display: none !important; }
+.install-button { background: #0b57d0; display: none; font-weight: bold; }
+.app-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  body { padding: 10px; }
+  .card { padding: 15px; }
+  button { min-height: 44px; }
+  input, select, textarea { min-height: 44px; }
+}
+
+</style>
+</head>
+<body>
+<div class="container">
+<div class="app-header">
+<h1>BestRate Provider App</h1>
+<button id="install-app-button" class="install-button" type="button">Install Provider App</button>
+</div>
+<p class="muted">Manage your shop, products and customer reservations.</p>
+
+<div id="login-section" class="card">
+  <h2>Shop Owner Login</h2>
+  <input id="email" type="email" placeholder="Registered email address">
+  <input id="password" type="password" placeholder="Password">
+  <button onclick="login()">Login</button>
+  <p id="login-message" class="message"></p>
+</div>
+
+<div id="dashboard" hidden>
+  <div class="card">
+    <h2>My Shop</h2>
+    <label class="form-label" for="shop-selector">Select shop</label>
+    <select id="shop-selector" onchange="selectShop(this.value)" hidden></select>
+    <div id="shop-details">Loading shop details...</div>
+    <button class="secondary" onclick="logout()">Logout</button>
+  </div>
+
+  <div class="card">
+    <h2>Add Existing BestRate Products</h2>
+    <p class="muted">Search the approved BestRate catalogue by product name or brand. Select a product and enter your shop price and available stock.</p>
+    <div class="small-note">Only approved catalogue products are shown here. Adding a product here creates or updates its listing for your shop; it does not create a duplicate product in the catalogue.</div>
+    <label class="form-label" for="catalogue-search">Search product or brand</label>
+    <input id="catalogue-search" type="search" placeholder="Example: Vijaya, milk, Vijaya milk" onkeydown="if(event.key==='Enter'){event.preventDefault();searchCatalogue();}">
+    <button id="catalogue-search-button" onclick="searchCatalogue()">Search Catalogue</button>
+    <p id="catalogue-message" class="message"></p>
+    <div id="catalogue-results"></div>
+    <div id="selected-catalogue-product" hidden>
+      <h3 id="selected-product-title">Selected product</h3>
+      <p id="selected-product-details" class="muted"></p>
+      <input id="catalogue-original-price" type="number" min="0.01" step="0.01" placeholder="Original Price (₹)">
+      <input id="catalogue-bestrate-price" type="number" min="0.01" step="0.01" placeholder="BestRate Price (₹)">
+      <input id="catalogue-stock" type="number" min="0" step="1" placeholder="Available stock quantity">
+      <button id="add-catalogue-listing-button" onclick="addSelectedCatalogueProduct()">Add / Update My Shop Listing</button>
+      <button class="secondary" onclick="clearSelectedCatalogueProduct()">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Submit a New Product</h2>
+    <p class="muted">Use this section only if the product is not already available in the approved catalogue.</p>
+    <div id="product-access-message" class="message"></div>
+    <form id="product-form" onsubmit="submitProduct(event)">
+      <label class="form-label" for="category">Product Category</label>
+      <select id="category" required><option value="">Loading categories...</option></select>
+      <label class="form-label" for="product-name">Product Name</label>
+      <input id="product-name" type="text" placeholder="Example: Iodised Salt 1 kg" required>
+      <label class="form-label" for="brand">Brand</label>
+      <input id="brand" type="text" placeholder="Example: Tata Salt">
+      <label class="form-label" for="model">Model / Pack Size</label>
+      <input id="model" type="text" placeholder="Example: 1 kg">
+      <label class="form-label" for="description">Description</label>
+      <textarea id="description" placeholder="Optional product details"></textarea>
+      <hr>
+      <p><strong>Shop Price and Stock</strong></p>
+      <p class="small-note">A new product must first be approved by BestRate Admin. You can enter your prices and stock after approval.</p>
+      <label class="form-label" for="original-price">Original Price (₹)</label>
+      <input id="original-price" type="number" min="0.01" step="0.01" placeholder="Original shop price" required>
+      <label class="form-label" for="bestrate-price">BestRate Price (₹)</label>
+      <input id="bestrate-price" type="number" min="0.01" step="0.01" placeholder="Your BestRate offer price" required>
+      <label class="form-label" for="stock">Available Stock Quantity</label>
+      <input id="stock" type="number" min="0" step="1" placeholder="Available quantity" required>
+      <button type="submit" id="submit-product-button">Submit New Product</button>
+    </form>
+    <p id="product-message" class="message"></p>
+  </div>
+
+  <div class="card">
+    <h2>My Shop Listings</h2>
+    <p class="muted">Only products listed by the currently selected shop appear here. Prices, stock and availability belong to this shop only.</p>
+    <button class="secondary" onclick="loadMyProducts()">Refresh Products</button>
+    <div id="my-products">Loading this shop's listings...</div>
+  </div>
+
+  <div class="card">
+    <h2>My Submitted Products</h2>
+    <p class="muted">Products submitted by your owner account appear here for approval tracking. They are not shop listings until you add them to a selected shop.</p>
+    <div id="my-submitted-products">Loading submitted products...</div>
+  </div>
+
+  <div class="card">
+    <h2>Customer Reservations</h2>
+    <div id="reservations">Loading reservations...</div>
+  </div>
+</div>
+</div>
+
+<script>
+const db = window.supabase.createClient(
+  "https://jtqpkhqnhtafzzntgkhu.supabase.co",
+  "sb_publishable_tdVtX6kDqxYQE3ICAcLMKg_5shleE-Y"
+);
+
+let currentUser = null;
+let currentShop = null;
+let ownerShops = [];
+let shopIsVerified = false;
+let approvedCatalogueCache = null;
+let selectedCatalogueProduct = null;
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+function setProductMessage(message, type = "") {
+  const element = document.getElementById("product-message");
+  element.textContent = message;
+  element.className = "message " + type;
+}
+function setCatalogueMessage(message, type = "") {
+  const element = document.getElementById("catalogue-message");
+  element.textContent = message;
+  element.className = "message " + type;
+}
+function normalizeText(value) {
+  return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+async function login() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const message = document.getElementById("login-message");
+  if (!email || !password) {
+    message.textContent = "Please enter your email and password.";
+    return;
+  }
+  message.textContent = "Logging in...";
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
+  if (error) {
+    message.textContent = error.message;
+    return;
+  }
+  currentUser = data.user;
+  await loadDashboard();
+}
+
+async function loadDashboard() {
+  document.getElementById("login-section").hidden = true;
+  document.getElementById("dashboard").hidden = false;
+  await loadShopDetails();
+  await loadCategories();
+  await loadMyProducts();
+  await loadReservations();
+}
+
+async function loadShopDetails() {
+  const container = document.getElementById("shop-details");
+  const selector = document.getElementById("shop-selector");
+  container.textContent = "Loading your shops...";
+
+  const { data: shops, error } = await db.from("providers")
+    .select("id, business_name, owner_name, phone, area, address, verification_status")
+    .eq("owner_user_id", currentUser.id)
+    .order("business_name");
+
+  if (error) {
+    currentShop = null;
+    ownerShops = [];
+    container.textContent = "Could not load shops: " + error.message;
+    setShopAccessState(false);
+    return;
+  }
+
+  ownerShops = shops || [];
+  if (!ownerShops.length) {
+    currentShop = null;
+    shopIsVerified = false;
+    selector.hidden = true;
+    selector.innerHTML = "";
+    container.textContent = "No shop is linked to this account.";
+    setShopAccessState(false);
+    return;
+  }
+
+  selector.innerHTML = "";
+  ownerShops.forEach(shop => {
+    const option = document.createElement("option");
+    option.value = shop.id;
+    option.textContent = shop.business_name || "Unnamed shop";
+    selector.appendChild(option);
+  });
+
+  // Automatically select the first shop for the initial dashboard load.
+  selector.hidden = ownerShops.length <= 1;
+  const previousShopId = currentShop && ownerShops.some(shop => shop.id === currentShop.id)
+    ? currentShop.id : ownerShops[0].id;
+  selector.value = previousShopId;
+  await applySelectedShop(previousShopId, false);
+}
+
+async function selectShop(shopId) {
+  await applySelectedShop(shopId, true);
+}
+
+async function applySelectedShop(shopId, refreshSections) {
+  const container = document.getElementById("shop-details");
+  const shop = ownerShops.find(item => item.id === shopId);
+  if (!shop) {
+    currentShop = null;
+    shopIsVerified = false;
+    container.textContent = "Please select a valid shop.";
+    setShopAccessState(false);
+    return;
+  }
+
+  currentShop = shop;
+  shopIsVerified = shop.verification_status === "verified";
+  container.innerHTML = `
+    <p><strong>Business:</strong> ${escapeHTML(shop.business_name)}</p>
+    <p><strong>Owner:</strong> ${escapeHTML(shop.owner_name || "")}</p>
+    <p><strong>Phone:</strong> ${escapeHTML(shop.phone || "")}</p>
+    <p><strong>Area:</strong> ${escapeHTML(shop.area || "")}</p>
+    <p><strong>Address:</strong> ${escapeHTML(shop.address || "")}</p>
+    <p><strong>Verification:</strong> ${escapeHTML(shop.verification_status)}</p>
+  `;
+  setShopAccessState(shopIsVerified);
+
+  // Clear any product selected for a different shop before switching context.
+  clearSelectedCatalogueProduct();
+  document.getElementById("catalogue-results").innerHTML = "";
+  document.getElementById("catalogue-search").value = "";
+  setCatalogueMessage("", "");
+  if (refreshSections) {
+    await loadMyProducts();
+    await loadReservations();
+  }
+}
+
+function setShopAccessState(verified) {
+  const accessMessage = document.getElementById("product-access-message");
+  const form = document.getElementById("product-form");
+  const catalogue = document.getElementById("catalogue-search");
+  const searchButton = document.getElementById("catalogue-search-button");
+  if (!verified) {
+    accessMessage.textContent = "Your shop must be verified by BestRate Admin before you can add products or shop listings.";
+    accessMessage.className = "message error-message";
+    form.hidden = true;
+    catalogue.disabled = true;
+    searchButton.disabled = true;
+    document.getElementById("add-catalogue-listing-button").disabled = true;
+  } else {
+    accessMessage.textContent = "Your shop is verified. You can submit new products or list approved catalogue products.";
+    accessMessage.className = "message success-message";
+    form.hidden = false;
+    catalogue.disabled = false;
+    searchButton.disabled = false;
+    document.getElementById("add-catalogue-listing-button").disabled = false;
+  }
+}
+
+async function loadCategories() {
+  const select = document.getElementById("category");
+  const { data, error } = await db.from("categories").select("id, name").order("name");
+  if (error) {
+    select.innerHTML = '<option value="">Could not load categories</option>';
+    setProductMessage("Category loading error: " + error.message, "error-message");
+    return;
+  }
+  select.innerHTML = '<option value="">Select a category</option>';
+  (data || []).forEach(category => {
+    const option = document.createElement("option");
+    option.value = category.id;
+    option.textContent = category.name;
+    select.appendChild(option);
+  });
+}
+
+/* Read approved catalogue in pages so the Supabase 1,000-row response limit does not hide products. */
+async function loadApprovedCatalogue() {
+  if (approvedCatalogueCache) return approvedCatalogueCache;
+  let allProducts = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await db.from("products")
+      .select("id, name, brand, model, category_id, image_url, approval_status")
+      .eq("approval_status", "approved")
+      .order("name")
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = data || [];
+    allProducts = allProducts.concat(page);
+    if (page.length < pageSize) break;
+  }
+  approvedCatalogueCache = allProducts;
+  return allProducts;
+}
+
+async function searchCatalogue() {
+  if (!currentShop || !shopIsVerified) {
+    setCatalogueMessage("Only verified shops can add catalogue products.", "error-message");
+    return;
+  }
+  const query = normalizeText(document.getElementById("catalogue-search").value);
+  const resultsContainer = document.getElementById("catalogue-results");
+  if (!query) {
+    setCatalogueMessage("Enter a product name or brand to search.", "error-message");
+    resultsContainer.innerHTML = "";
+    return;
+  }
+
+  const button = document.getElementById("catalogue-search-button");
+  button.disabled = true;
+  button.textContent = "Searching...";
+  setCatalogueMessage("Searching approved catalogue...", "");
+  resultsContainer.innerHTML = "";
+
+  try {
+    const products = await loadApprovedCatalogue();
+    const words = query.split(" ").filter(Boolean);
+    const matches = products.filter(product => {
+      const searchable = normalizeText([
+        product.name, product.brand, product.model
+      ].filter(Boolean).join(" "));
+      return words.every(word => searchable.includes(word));
+    }).slice(0, 50);
+
+    if (!matches.length) {
+      setCatalogueMessage("No approved products matched that search. Try the brand name or a shorter product name.", "");
+      return;
+    }
+    setCatalogueMessage(matches.length + " matching approved product(s) found. Select the correct product.", "success-message");
+    matches.forEach(product => {
+      const item = document.createElement("div");
+      item.className = "product-item";
+      const image = product.image_url && /^https:\/\//i.test(product.image_url)
+        ? `<img class="product-photo" src="${escapeHTML(product.image_url)}" alt="Product photo">` : "";
+      item.innerHTML = `${image}
+        <strong>${escapeHTML(product.name)}</strong>
+        <p class="muted"><strong>Brand:</strong> ${escapeHTML(product.brand || "Not provided")}<br>
+        <strong>Model / Pack:</strong> ${escapeHTML(product.model || "Not provided")}</p>`;
+      const selectButton = document.createElement("button");
+      selectButton.textContent = "Select Product";
+      selectButton.onclick = () => selectCatalogueProduct(product);
+      item.appendChild(selectButton);
+      resultsContainer.appendChild(item);
+    });
+  } catch (error) {
+    setCatalogueMessage("Could not search catalogue: " + error.message, "error-message");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Search Catalogue";
+  }
+}
+
+function selectCatalogueProduct(product) {
+  selectedCatalogueProduct = product;
+  document.getElementById("selected-product-title").textContent = product.name || "Selected product";
+  document.getElementById("selected-product-details").textContent =
+    "Brand: " + (product.brand || "Not provided") + " | Model / Pack: " + (product.model || "Not provided");
+  document.getElementById("selected-catalogue-product").hidden = false;
+  document.getElementById("catalogue-original-price").value = "";
+  document.getElementById("catalogue-bestrate-price").value = "";
+  document.getElementById("catalogue-stock").value = "";
+  document.getElementById("catalogue-original-price").focus();
+}
+function clearSelectedCatalogueProduct() {
+  selectedCatalogueProduct = null;
+  document.getElementById("selected-catalogue-product").hidden = true;
+}
+
+async function saveShopListing(productId, originalPrice, bestRatePrice, stock) {
+  if (!currentShop || !shopIsVerified) throw new Error("Your shop is not verified.");
+  const { data: existing, error: searchError } = await db.from("provider_listings")
+    .select("id").eq("provider_id", currentShop.id).eq("product_id", productId).limit(1);
+  if (searchError) throw searchError;
+
+  const listingValues = {
+    price: bestRatePrice,
+    original_price: originalPrice,
+    bestrate_price: bestRatePrice,
+    stock_quantity: stock,
+    is_available: stock > 0
+  };
+  if (existing && existing.length > 0) {
+    const { error } = await db.from("provider_listings")
+      .update(listingValues).eq("id", existing[0].id);
+    if (error) throw error;
+  } else {
+    const { error } = await db.from("provider_listings")
+      .insert({ provider_id: currentShop.id, product_id: productId, ...listingValues });
+    if (error) throw error;
+  }
+}
+
+async function addSelectedCatalogueProduct() {
+  if (!selectedCatalogueProduct) {
+    setCatalogueMessage("Please select a catalogue product first.", "error-message");
+    return;
+  }
+  const originalPrice = Number(document.getElementById("catalogue-original-price").value);
+  const bestRatePrice = Number(document.getElementById("catalogue-bestrate-price").value);
+  const stock = Number(document.getElementById("catalogue-stock").value);
+  if (!Number.isFinite(originalPrice) || originalPrice <= 0 ||
+      !Number.isFinite(bestRatePrice) || bestRatePrice <= 0) {
+    setCatalogueMessage("Enter valid original and BestRate prices greater than zero.", "error-message");
+    return;
+  }
+  if (bestRatePrice > originalPrice) {
+    setCatalogueMessage("BestRate price cannot be higher than the original price.", "error-message");
+    return;
+  }
+  if (!Number.isInteger(stock) || stock < 0) {
+    setCatalogueMessage("Enter a whole-number stock quantity (zero or more).", "error-message");
+    return;
+  }
+
+  const button = document.getElementById("add-catalogue-listing-button");
+  button.disabled = true;
+  button.textContent = "Saving listing...";
+  try {
+    const listedProductName = selectedCatalogueProduct.name;
+    const selectedShopName = currentShop?.business_name || "your selected shop";
+    await saveShopListing(selectedCatalogueProduct.id, originalPrice, bestRatePrice, stock);
+    setCatalogueMessage("APPROVED – LISTED: " + listedProductName + " is now listed in " + selectedShopName + ". Its price, stock and availability are saved for this shop only.", "success-message");
+    clearSelectedCatalogueProduct();
+    await loadMyProducts();
+  } catch (error) {
+    setCatalogueMessage("Could not save shop listing: " + error.message, "error-message");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Add / Update My Shop Listing";
+  }
+}
+
+async function findExistingProduct(categoryId, name, brand, model) {
+  const { data, error } = await db.from("products")
+    .select("id, name, brand, model, category_id, image_url, approval_status, created_by")
+    .eq("category_id", categoryId).eq("name", name);
+  if (error) throw error;
+  return (data || []).find(product =>
+    normalizeText(product.brand) === normalizeText(brand) &&
+    normalizeText(product.model) === normalizeText(model)
+  ) || null;
+}
+
+async function submitProduct(event) {
+  event.preventDefault();
+  if (!currentUser || !currentShop || !shopIsVerified) {
+    setProductMessage("Please log in with a verified shop account.", "error-message");
+    return;
+  }
+  const categoryId = document.getElementById("category").value;
+  const name = document.getElementById("product-name").value.trim();
+  const brand = document.getElementById("brand").value.trim();
+  const model = document.getElementById("model").value.trim();
+  const description = document.getElementById("description").value.trim();
+  const originalPrice = Number(document.getElementById("original-price").value);
+  const bestRatePrice = Number(document.getElementById("bestrate-price").value);
+  const stock = Number(document.getElementById("stock").value);
+
+  if (!categoryId || !name) {
+    setProductMessage("Please select a category and enter a product name.", "error-message");
+    return;
+  }
+  if (!Number.isFinite(originalPrice) || originalPrice <= 0 ||
+      !Number.isFinite(bestRatePrice) || bestRatePrice <= 0) {
+    setProductMessage("Please enter valid prices greater than zero.", "error-message");
+    return;
+  }
+  if (bestRatePrice > originalPrice) {
+    setProductMessage("BestRate price cannot be higher than the original price.", "error-message");
+    return;
+  }
+  if (!Number.isInteger(stock) || stock < 0) {
+    setProductMessage("Please enter a valid stock quantity (zero or more).", "error-message");
+    return;
+  }
+
+  const button = document.getElementById("submit-product-button");
+  button.disabled = true;
+  button.textContent = "Checking product...";
+  try {
+    const existing = await findExistingProduct(categoryId, name, brand, model);
+    if (existing) {
+      if (existing.approval_status === "pending") {
+        setProductMessage("This product is already awaiting Admin approval. Please wait until it is approved.", "error-message");
+        return;
+      }
+      if (existing.approval_status !== "approved") {
+        setProductMessage("This product is not approved. Please contact BestRate Admin.", "error-message");
+        return;
+      }
+      button.textContent = "Saving shop listing...";
+      await saveShopListing(existing.id, originalPrice, bestRatePrice, stock);
+      setProductMessage("Product added to your shop successfully!", "success-message");
+      document.getElementById("product-form").reset();
+      await loadMyProducts();
+      return;
+    }
+
+    button.textContent = "Submitting for approval...";
+    const { error } = await db.from("products").insert({
+      name, brand: brand || null, model: model || null, category_id: categoryId,
+      description: description || null, created_by: currentUser.id, approval_status: "pending"
+    });
+    if (error) throw error;
+    setProductMessage("New product submitted successfully! It is waiting for BestRate Admin approval. You can add prices and stock after approval.", "success-message");
+    document.getElementById("product-form").reset();
+    await loadMyProducts();
+  } catch (error) {
+    setProductMessage("Could not save product: " + error.message, "error-message");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Submit New Product";
+  }
+}
+
+/* Show only listings for the selected shop; show owner submissions separately. */
+async function loadMyProducts() {
+  const container = document.getElementById("my-products");
+  const submittedContainer = document.getElementById("my-submitted-products");
+  if (!currentUser) {
+    container.textContent = "Please log in.";
+    submittedContainer.textContent = "Please log in.";
+    return;
+  }
+
+  container.textContent = "Loading this shop's listings...";
+  submittedContainer.textContent = "Loading submitted products...";
+
+  try {
+    // Owner-submitted products are approval-tracking records only.
+    const { data: ownProducts, error: ownError } = await db.from("products")
+      .select("id, name, brand, model, image_url, approval_status, created_at")
+      .eq("created_by", currentUser.id).order("created_at", { ascending: false });
+    if (ownError) throw ownError;
+
+    // Fetch listings only for the currently selected shop.
+    let listings = [];
+    if (currentShop) {
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await db.from("provider_listings")
+          .select("id, product_id, original_price, bestrate_price, stock_quantity, is_available")
+          .eq("provider_id", currentShop.id).range(from, from + 999);
+        if (error) throw error;
+        const page = data || [];
+        listings = listings.concat(page);
+        if (page.length < 1000) break;
+      }
+    }
+
+    const listedIds = [...new Set(listings.map(listing => listing.product_id))];
+    let listedProducts = [];
+    for (let i = 0; i < listedIds.length; i += 500) {
+      const idBatch = listedIds.slice(i, i + 500);
+      const { data, error } = await db.from("products")
+        .select("id, name, brand, model, image_url, approval_status, created_at")
+        .in("id", idBatch);
+      if (error) throw error;
+      listedProducts = listedProducts.concat(data || []);
+    }
+
+    // Render selected shop's listings only.
+    if (!currentShop) {
+      container.textContent = "Select a shop to view its listings.";
+    } else if (!listedProducts.length) {
+      container.textContent = "This shop has no product listings yet. Use Add Existing BestRate Products to add products.";
+    } else {
+      const listingMap = new Map(listings.map(listing => [listing.product_id, listing]));
+      container.innerHTML = "";
+      listedProducts.forEach(product => {
+        const listing = listingMap.get(product.id);
+        const card = document.createElement("div");
+        card.className = "product-item";
+        const photo = product.image_url && /^https:\/\//i.test(product.image_url)
+          ? `<img class="product-photo" src="${escapeHTML(product.image_url)}" alt="Product photo">` : "";
+        const approved = product.approval_status === "approved";
+        card.innerHTML = `${photo}<strong>${escapeHTML(product.name)}</strong>
+          <p class="muted"><strong>Brand:</strong> ${escapeHTML(product.brand || "Not provided")}<br>
+          <strong>Size / Model:</strong> ${escapeHTML(product.model || "Not provided")}</p>
+          ${approved ? '<span class="status status-approved">APPROVED / LISTED</span>' : '<span class="status">NOT APPROVED</span>'}
+          <p><strong>Original price:</strong> ₹${Number(listing?.original_price || 0).toFixed(2)}</p>
+          <p><strong>BestRate price:</strong> ₹${Number(listing?.bestrate_price || 0).toFixed(2)}</p>
+          <p><strong>Stock:</strong> ${Number(listing?.stock_quantity || 0)}</p>
+          <p><strong>Availability:</strong> ${listing?.is_available ? "Available" : "Not available"}</p>`;
+        container.appendChild(card);
+      });
+    }
+
+    // Render owner-submitted products separately; never imply they are listed by this shop.
+    if (!ownProducts || !ownProducts.length) {
+      submittedContainer.textContent = "You have not submitted any new products.";
+    } else {
+      submittedContainer.innerHTML = "";
+      ownProducts.forEach(product => {
+        const card = document.createElement("div");
+        card.className = "product-item";
+        const approved = product.approval_status === "approved";
+        const photo = product.image_url && /^https:\/\//i.test(product.image_url)
+          ? `<img class="product-photo" src="${escapeHTML(product.image_url)}" alt="Product photo">` : "";
+        const status = approved
+          ? '<span class="status status-approved">APPROVED – CATALOGUE</span><p class="muted">Approved in the BestRate catalogue. To offer it in a shop, select that shop and add a listing using the catalogue search.</p>'
+          : product.approval_status === "rejected"
+            ? '<span class="status">REJECTED</span>'
+            : '<span class="status">PENDING APPROVAL</span><p class="muted">Waiting for BestRate Admin approval.</p>';
+        card.innerHTML = `${photo}<strong>${escapeHTML(product.name)}</strong>
+          <p class="muted"><strong>Brand:</strong> ${escapeHTML(product.brand || "Not provided")}<br>
+          <strong>Size / Model:</strong> ${escapeHTML(product.model || "Not provided")}</p>${status}`;
+        submittedContainer.appendChild(card);
+      });
+    }
+  } catch (error) {
+    container.textContent = "Could not load shop listings: " + error.message;
+    submittedContainer.textContent = "Could not load submitted products: " + error.message;
+  }
+}
+
+/* CUSTOMER RESERVATIONS - existing workflow retained */
+async function loadReservations() {
+  const container = document.getElementById("reservations");
+  container.textContent = "Loading reservations...";
+  if (!currentShop) {
+    container.textContent = "Select a shop to view its reservations.";
+    return;
+  }
+  const { data: orders, error } = await db.from("reservations")
+    .select("id, product_id, quantity, total_amount, status, created_at")
+    .eq("provider_id", currentShop.id)
+    .order("created_at", { ascending: false });
+  if (error) {
+    container.textContent = "Could not load reservations: " + error.message;
+    return;
+  }
+  if (!orders || !orders.length) {
+    container.textContent = "No customer reservations yet.";
+    return;
+  }
+  const productIds = [...new Set(orders.map(o => o.product_id))];
+  const { data: products, error: productError } = await db.from("products")
+    .select("id, name").in("id", productIds);
+  if (productError) {
+    container.textContent = "Could not load product details.";
+    return;
+  }
+  const productMap = new Map((products || []).map(p => [p.id, p.name]));
+  container.innerHTML = "";
+  orders.forEach(order => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const status = String(order.status).toLowerCase();
+    card.innerHTML = `
+      <h3>${escapeHTML(productMap.get(order.product_id) || "Product")}</h3>
+      <p>Quantity: ${order.quantity}</p>
+      <p>Total: ₹${Number(order.total_amount).toFixed(2)}</p>
+      <p>Status: <strong>${escapeHTML(String(order.status).toUpperCase())}</strong></p>
+      <p class="muted">${escapeHTML(new Date(order.created_at).toLocaleString("en-IN"))}</p>`;
+    if (status === "pending") {
+      const confirmButton = document.createElement("button");
+      confirmButton.textContent = "Confirm";
+      confirmButton.onclick = () => updateReservation(order.id, "confirmed", confirmButton);
+      const rejectButton = document.createElement("button");
+      rejectButton.textContent = "Reject";
+      rejectButton.className = "secondary";
+      rejectButton.onclick = () => updateReservation(order.id, "rejected", rejectButton);
+      card.appendChild(confirmButton);
+      card.appendChild(rejectButton);
+    }
+    if (status === "confirmed") {
+      const collectedButton = document.createElement("button");
+      collectedButton.textContent = "Mark as Collected";
+      collectedButton.className = "collected";
+      collectedButton.onclick = () => updateReservation(order.id, "collected", collectedButton);
+      card.appendChild(collectedButton);
+    }
+    container.appendChild(card);
+  });
+}
+
+async function updateReservation(id, status, button) {
+  if (!currentShop) {
+    alert("Please select a shop first.");
+    return;
+  }
+  const selectedShopId = currentShop.id;
+  if (!confirm("Are you sure you want to " + status + " this reservation?")) return;
+  button.disabled = true;
+  const expectedCurrentStatus = status === "collected" ? "confirmed" : "pending";
+  const { data, error } = await db.from("reservations")
+    .update({ status }).eq("id", id).eq("provider_id", selectedShopId)
+    .eq("status", expectedCurrentStatus)
+    .select("id").maybeSingle();
+  if (error) {
+    alert("Update failed: " + error.message);
+    button.disabled = false;
+    return;
+  }
+  if (!data) {
+    alert("Reservation could not be updated. Please refresh.");
+    await loadReservations();
+    return;
+  }
+  alert("Reservation " + status + " successfully!");
+  await loadReservations();
+}
+
+async function logout() {
+  await db.auth.signOut();
+  currentUser = null;
+  currentShop = null;
+  ownerShops = [];
+  shopIsVerified = false;
+  approvedCatalogueCache = null;
+  selectedCatalogueProduct = null;
+  document.getElementById("dashboard").hidden = true;
+  document.getElementById("shop-selector").hidden = true;
+  document.getElementById("shop-selector").innerHTML = "";
+  document.getElementById("login-section").hidden = false;
+}
+
+async function initialize() {
+  const { data, error } = await db.auth.getSession();
+  if (error) {
+    document.getElementById("login-message").textContent = "Could not check login: " + error.message;
+    return;
+  }
+  if (data.session) {
+    currentUser = data.session.user;
+    await loadDashboard();
+  }
+}
+initialize();
+</script>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js", { scope: "./" }).catch(error => {
+      console.error("BestRate service worker registration failed:", error);
+    });
+  });
+}
+
+let bestRateInstallPrompt = null;
+const installAppButton = document.getElementById("install-app-button");
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  bestRateInstallPrompt = event;
+  if (installAppButton) installAppButton.style.display = "inline-block";
+});
+
+if (installAppButton) {
+  installAppButton.addEventListener("click", async () => {
+    if (!bestRateInstallPrompt) return;
+    bestRateInstallPrompt.prompt();
+    await bestRateInstallPrompt.userChoice;
+    bestRateInstallPrompt = null;
+    installAppButton.style.display = "none";
+  });
+}
+
+window.addEventListener("appinstalled", () => {
+  if (installAppButton) installAppButton.style.display = "none";
+});
+</script>
+
+</body>
+</html>

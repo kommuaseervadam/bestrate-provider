@@ -1,0 +1,27 @@
+{
+  "id": "/bestrate/provider-app/",
+  "name": "BestRate Provider App",
+  "short_name": "BestRate Provider",
+  "description": "Manage your BestRate shop, product listings and customer reservations.",
+  "lang": "en-IN",
+  "start_url": "/bestrate/provider-app/",
+  "scope": "/bestrate/provider-app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f9",
+  "theme_color": "#176b45",
+  "icons": [
+    {
+      "src": "./provider-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./provider-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
